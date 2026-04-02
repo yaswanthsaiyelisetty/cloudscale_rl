@@ -1,0 +1,81 @@
+spec_version: 1
+name: cloudscale_rl
+type: space
+runtime: fastapi
+app: server.app:app
+port: 8000
+
+# Environment metadata
+description: >
+  CloudScale-RL: A reinforcement learning environment for autonomous cloud auto-scaling.
+  Train AI agents to balance performance (low latency) vs cost (server count) under
+  variable traffic patterns.
+
+# Task definitions with graders
+tasks:
+  - id: quiet-night
+    name: "Quiet Night"
+    description: >
+      Easy: Stable low traffic (~100 RPS). Focus on cost optimization while maintaining
+      acceptable latency. The agent should learn to use minimal servers.
+    difficulty: easy
+    grader: graders.quiet_night_grader
+    config:
+      max_steps: 100
+      seed: 42
+
+  - id: morning-rush
+    name: "Morning Rush"
+    description: >
+      Medium: Linear traffic increase from 100 to 5000+ RPS over 100 steps. Tests
+      predictive scaling - the agent must scale up BEFORE latency spikes.
+    difficulty: medium
+    grader: graders.morning_rush_grader
+    config:
+      max_steps: 100
+      seed: 42
+
+  - id: flash-sale
+    name: "Flash Sale"
+    description: >
+      Hard: Sudden 10x traffic spikes at unpredictable intervals. Tests rapid response
+      and recovery. The agent must survive without crashing and recover quickly.
+    difficulty: hard
+    grader: graders.flash_sale_grader
+    config:
+      max_steps: 100
+      seed: 42
+
+# Action schema
+action_schema:
+  type: object
+  properties:
+    action:
+      type: string
+      enum: ["scale_up", "scale_down", "no_op"]
+      description: "Scaling decision for this step"
+  required: ["action"]
+
+# Observation schema
+observation_schema:
+  type: object
+  properties:
+    cpu_utilization:
+      type: number
+      description: "Average CPU utilization (0.0-1.0)"
+    latency_ms:
+      type: number
+      description: "Current request latency in milliseconds"
+    requests_per_second:
+      type: number
+      description: "Current traffic load"
+    active_servers:
+      type: integer
+      description: "Number of running servers"
+    cost_per_step:
+      type: number
+      description: "Cost incurred this step"
+    traffic_trend:
+      type: string
+      enum: ["stable", "rising", "falling", "spike"]
+      description: "Recent traffic direction"
