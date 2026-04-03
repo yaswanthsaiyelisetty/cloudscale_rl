@@ -63,7 +63,12 @@ class CloudscaleRlObservation(Observation):
     active_servers: int = Field(
         default=1, 
         ge=1,
-        description="Number of currently active servers"
+        description="Number of currently active servers (handling traffic)"
+    )
+    provisioning_servers: int = Field(
+        default=0,
+        ge=0,
+        description="Number of servers currently booting (incur cost but don't handle traffic)"
     )
     max_servers: int = Field(
         default=50,
@@ -80,12 +85,24 @@ class CloudscaleRlObservation(Observation):
     cost_per_step: float = Field(
         default=0.0, 
         ge=0.0,
-        description="Cost incurred this step (proportional to active servers)"
+        description="Cost incurred this step (includes active + provisioning servers)"
     )
     cumulative_cost: float = Field(
         default=0.0, 
         ge=0.0,
         description="Total cost accumulated in this episode"
+    )
+    
+    # SLA tracking
+    total_sla_violations: int = Field(
+        default=0,
+        ge=0,
+        description="Number of steps where latency exceeded SLA threshold (500ms)"
+    )
+    sla_warnings: int = Field(
+        default=0,
+        ge=0,
+        description="Number of steps where latency exceeded warning threshold (200ms)"
     )
     
     # Episode context

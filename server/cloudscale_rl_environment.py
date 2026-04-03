@@ -46,9 +46,12 @@ CAUTION_THRESHOLD_MS = 100.0    # Latency above this = slight concern
 
 MIN_SERVERS = 1                 # Cannot scale below this
 MAX_SERVERS = 50                # Cannot scale above this
-COST_PER_SERVER_PER_STEP = 0.1  # Financial cost per active server per step
+COST_PER_SERVER_PER_STEP = 0.1  # Financial cost per server per step (incl. provisioning)
 
 MAX_STEPS_DEFAULT = 100         # Default episode length
+
+# Server warm-up (Digital Twin realism)
+SERVER_WARMUP_STEPS = 2         # Steps for a server to go from "provisioning" to "active"
 
 # Reward weights
 REWARD_UPTIME_BONUS = 1.0       # Reward for latency < 100ms (optimal)
@@ -196,6 +199,14 @@ class CloudscaleRlEnvironment(Environment):
         self._current_rps = 0.0
         self._current_trend: Literal["stable", "rising", "falling", "spike"] = "stable"
         
+        # Digital Twin: Server warm-up tracking
+        # Each entry is (num_servers, steps_remaining) - servers become active when steps_remaining hits 0
+        self._provisioning_queue: List[Tuple[int, int]] = []
+        
+        # SLA tracking
+        self._total_sla_violations = 0  # Count of steps where latency >= 500ms
+        self._sla_warnings = 0          # Count of steps where latency >= 200ms
+        
     def _calculate_latency(self, rps: float, servers: int) -> float:
         """
         Calculate latency using the physics formula.
@@ -217,6 +228,31 @@ class CloudscaleRlEnvironment(Environment):
         if total_capacity <= 0:
             return 1.0
         return min(1.0, rps / total_capacity)
+    
+    def _get_provisioning_count(self) -> int:
+        """Get total number of servers currently in provisioning state."""
+        return sum(count for count, _ in self._provisioning_queue)
+    
+    def _process_provisioning_queue(self) -> int:
+        """
+        Advance the provisioning queue by one step.
+        
+        Returns:
+            Number of servers that became active this step
+        """
+        new_active = 0
+        updated_queue: List[Tuple[int, int]] = []
+        
+        for count, steps_remaining in self._provisioning_queue:
+            if steps_remaining <= 1:
+                # Servers are ready - activate them
+                new_active += count
+            else:
+                # Still provisioning - decrement timer
+                updated_queue.append((count, steps_remaining - 1))
+        
+        self._provisioning_queue = updated_queue
+        return new_active
     
     def _calculate_reward(self, latency: float, servers: int, action: str, rps: float) -> float:
         """
@@ -290,6 +326,11 @@ class CloudscaleRlEnvironment(Environment):
         self._cumulative_cost = 0.0
         self._action_history = []
         
+        # Reset Digital Twin state
+        self._provisioning_queue = []  # No servers in provisioning
+        self._total_sla_violations = 0
+        self._sla_warnings = 0
+        
         # Initialize traffic pattern
         pattern_class = TRAFFIC_PATTERNS.get(self._task_id, QuietNightPattern)
         self._traffic_pattern = pattern_class(seed=self._seed)
@@ -306,10 +347,13 @@ class CloudscaleRlEnvironment(Environment):
             latency_ms=latency,
             requests_per_second=self._current_rps,
             active_servers=self._active_servers,
+            provisioning_servers=0,
             max_servers=MAX_SERVERS,
             min_servers=MIN_SERVERS,
             cost_per_step=0.0,
             cumulative_cost=0.0,
+            total_sla_violations=0,
+            sla_warnings=0,
             current_step=0,
             max_steps=self._max_steps,
             task_id=self._task_id,
@@ -327,6 +371,10 @@ class CloudscaleRlEnvironment(Environment):
         """
         Execute one step in the environment.
         
+        Digital Twin features:
+        - Server warm-up: new servers take SERVER_WARMUP_STEPS to become active
+        - SLA tracking: count violations (>=500ms) and warnings (>=200ms)
+        
         Args:
             action: CloudscaleRlAction with scaling decision
             
@@ -339,28 +387,45 @@ class CloudscaleRlEnvironment(Environment):
         # Record action for jitter detection
         action_str = action.action
         
+        # Process provisioning queue FIRST (servers that started warming up earlier)
+        newly_active = self._process_provisioning_queue()
+        self._active_servers = min(self._active_servers + newly_active, MAX_SERVERS)
+        
         # Apply scaling action
+        total_servers = self._active_servers + self._get_provisioning_count()
+        
         if action_str == "scale_up":
-            self._active_servers = min(self._active_servers + 1, MAX_SERVERS)
+            if total_servers < MAX_SERVERS:
+                # Add server to provisioning queue (not immediately active)
+                self._provisioning_queue.append((1, SERVER_WARMUP_STEPS))
         elif action_str == "scale_down":
+            # Scale down is immediate (terminate active server)
             self._active_servers = max(self._active_servers - 1, MIN_SERVERS)
         # no_op: do nothing
         
         # Get traffic for this step
         self._current_rps, self._current_trend = self._traffic_pattern.get_rps(step)
         
-        # Calculate metrics
+        # Calculate metrics (only ACTIVE servers reduce latency, not provisioning)
         latency = self._calculate_latency(self._current_rps, self._active_servers)
         cpu = self._calculate_cpu(self._current_rps, self._active_servers)
         
-        # Calculate costs
-        cost_this_step = COST_PER_SERVER_PER_STEP * self._active_servers
+        # Calculate costs (both active AND provisioning servers incur cost!)
+        provisioning_count = self._get_provisioning_count()
+        total_billable = self._active_servers + provisioning_count
+        cost_this_step = COST_PER_SERVER_PER_STEP * total_billable
         self._cumulative_cost += cost_this_step
+        
+        # SLA tracking
+        if latency >= CRASH_THRESHOLD_MS:
+            self._total_sla_violations += 1
+        if latency >= WARNING_THRESHOLD_MS:
+            self._sla_warnings += 1
         
         # Check for crash
         crashed = latency >= CRASH_THRESHOLD_MS
         
-        # Calculate reward
+        # Calculate reward (based on active servers only for fairness)
         if crashed:
             reward = -REWARD_CRASH_PENALTY
         else:
@@ -377,10 +442,13 @@ class CloudscaleRlEnvironment(Environment):
             latency_ms=latency,
             requests_per_second=self._current_rps,
             active_servers=self._active_servers,
+            provisioning_servers=provisioning_count,
             max_servers=MAX_SERVERS,
             min_servers=MIN_SERVERS,
             cost_per_step=cost_this_step,
             cumulative_cost=self._cumulative_cost,
+            total_sla_violations=self._total_sla_violations,
+            sla_warnings=self._sla_warnings,
             current_step=step,
             max_steps=self._max_steps,
             task_id=self._task_id,

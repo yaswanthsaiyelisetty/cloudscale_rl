@@ -9,7 +9,8 @@ port: 8000
 description: >
   CloudScale-RL: A reinforcement learning environment for autonomous cloud auto-scaling.
   Train AI agents to balance performance (low latency) vs cost (server count) under
-  variable traffic patterns.
+  variable traffic patterns. Features Digital Twin realism with server warm-up delays
+  and SLA tracking.
 
 # Task definitions with graders
 tasks:
@@ -28,7 +29,8 @@ tasks:
     name: "Morning Rush"
     description: >
       Medium: Linear traffic increase from 100 to 5000+ RPS over 100 steps. Tests
-      predictive scaling - the agent must scale up BEFORE latency spikes.
+      predictive scaling - the agent must scale up BEFORE latency spikes. Server warm-up
+      delay makes timing critical.
     difficulty: medium
     grader: graders.morning_rush_grader
     config:
@@ -39,7 +41,7 @@ tasks:
     name: "Flash Sale"
     description: >
       Hard: Sudden 10x traffic spikes at unpredictable intervals. Tests rapid response
-      and recovery. The agent must survive without crashing and recover quickly.
+      and recovery. The agent must pre-scale to survive due to 2-step server boot time.
     difficulty: hard
     grader: graders.flash_sale_grader
     config:
@@ -53,7 +55,7 @@ action_schema:
     action:
       type: string
       enum: ["scale_up", "scale_down", "no_op"]
-      description: "Scaling decision for this step"
+      description: "Scaling decision: scale_up starts provisioning (2-step delay), scale_down removes immediately"
   required: ["action"]
 
 # Observation schema
@@ -65,17 +67,29 @@ observation_schema:
       description: "Average CPU utilization (0.0-1.0)"
     latency_ms:
       type: number
-      description: "Current request latency in milliseconds"
+      description: "Current request latency in milliseconds (crash at 500ms)"
     requests_per_second:
       type: number
       description: "Current traffic load"
     active_servers:
       type: integer
-      description: "Number of running servers"
+      description: "Number of servers currently handling traffic"
+    provisioning_servers:
+      type: integer
+      description: "Number of servers booting (cost money but don't reduce latency yet)"
     cost_per_step:
       type: number
-      description: "Cost incurred this step"
+      description: "Cost this step (includes active + provisioning servers)"
+    cumulative_cost:
+      type: number
+      description: "Total cost accumulated in episode"
+    total_sla_violations:
+      type: integer
+      description: "Count of steps where latency >= 500ms"
+    sla_warnings:
+      type: integer
+      description: "Count of steps where latency >= 200ms"
     traffic_trend:
       type: string
       enum: ["stable", "rising", "falling", "spike"]
-      description: "Recent traffic direction"
+      description: "Recent traffic direction (helps predict future load)"

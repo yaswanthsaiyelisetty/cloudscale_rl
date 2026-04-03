@@ -1,6 +1,6 @@
 ---
 title: CloudScale-RL Environment
-emoji: ☁️
+emoji: "🚀"
 colorFrom: blue
 colorTo: purple
 sdk: docker
@@ -23,7 +23,7 @@ tags:
 
 A high-fidelity **Reinforcement Learning environment** that simulates the critical trade-off in cloud computing: **Performance vs. Cost**. Train AI agents to learn autonomous auto-scaling strategies that maintain 99.9% uptime with minimum financial expenditure.
 
-## 🎯 The Problem: The Efficiency Gap
+## [TARGET] The Problem: The Efficiency Gap
 
 Modern cloud infrastructure suffers from:
 - **Over-provisioning**: Companies waste billions on idle servers to prevent crashes
@@ -31,12 +31,12 @@ Modern cloud infrastructure suffers from:
 
 **CloudScale-RL** provides a sandbox where RL agents can learn to balance these competing objectives.
 
-## 🔬 Physics Model
+## [SCIENCE] Physics Model
 
 The environment uses a realistic **transfer function** so agents can sense "pressure":
 
 ```
-Latency = 20ms + (RPS / (Servers × 200))^4
+Latency = 20ms + (RPS / (Servers x 200))^4
 ```
 
 - **Base Latency**: 20ms (unavoidable network floor)
@@ -44,7 +44,7 @@ Latency = 20ms + (RPS / (Servers × 200))^4
 - **Crash Threshold**: 500ms latency = site down!
 - **The Wall**: When load exceeds capacity, latency explodes exponentially
 
-## 🎮 Action Space
+## [GAME] Action Space
 
 | Action | Description |
 |--------|-------------|
@@ -58,7 +58,7 @@ from models import CloudscaleRlAction
 action = CloudscaleRlAction(action="scale_up")
 ```
 
-## 👁️ Observation Space
+## [EYE] Observation Space
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -70,7 +70,7 @@ action = CloudscaleRlAction(action="scale_up")
 | `traffic_trend` | str | "stable", "rising", "falling", or "spike" |
 | `current_step` | int | Current step in episode |
 
-## ⚡ Reward Function (Dense Feedback)
+## [BOLT] Reward Function (Dense Feedback)
 
 ```
 R = Uptime_Bonus - Cost_Penalty - Jitter_Penalty - Crash_Fine
@@ -79,12 +79,12 @@ R = Uptime_Bonus - Cost_Penalty - Jitter_Penalty - Crash_Fine
 | Component | Value | Trigger |
 |-----------|-------|---------|
 | Uptime Bonus | +1.0 | Latency < 200ms |
-| Performance Decay | 1.0→0.0 | Linear as latency: 200ms→500ms |
-| Cost Penalty | -0.1 × servers | Per step |
-| Jitter Penalty | -0.5 | Oscillation (up→down→up) |
+| Performance Decay | 1.0->0.0 | Linear as latency: 200ms->500ms |
+| Cost Penalty | -0.1 x servers | Per step |
+| Jitter Penalty | -0.5 | Oscillation (up->down->up) |
 | Crash Fine | -20.0 | Terminal (site down) |
 
-## 📋 Tasks (Easy → Medium → Hard)
+## [TASKS] Tasks (Easy -> Medium -> Hard)
 
 ### Task 01: Quiet Night (Easy)
 - **Traffic**: Stable ~100 RPS
@@ -92,7 +92,7 @@ R = Uptime_Bonus - Cost_Penalty - Jitter_Penalty - Crash_Fine
 - **Strategy**: Use minimum servers, avoid over-provisioning
 
 ### Task 02: Morning Rush (Medium)
-- **Traffic**: Linear increase 100 → 5000+ RPS
+- **Traffic**: Linear increase 100 -> 5000+ RPS
 - **Goal**: Predictive scaling
 - **Strategy**: Scale up BEFORE latency spikes
 
@@ -101,7 +101,7 @@ R = Uptime_Bonus - Cost_Penalty - Jitter_Penalty - Crash_Fine
 - **Goal**: Survival and rapid recovery
 - **Strategy**: Detect spikes early, scale aggressively, recover quickly
 
-## 🚀 Quick Start
+## [ROCKET] Quick Start
 
 ### Using Docker
 
@@ -154,7 +154,7 @@ python inference.py
 CLOUDSCALE_TASK=flash-sale python inference.py
 ```
 
-## 📊 Baseline Scores
+## [CHART] Baseline Scores
 
 | Task | Heuristic Agent | LLM Agent (Qwen-72B) |
 |------|-----------------|----------------------|
@@ -162,22 +162,22 @@ CLOUDSCALE_TASK=flash-sale python inference.py
 | morning-rush | 0.60 | 0.78 |
 | flash-sale | 0.45 | 0.65 |
 
-## 🏗️ Project Structure
+## [BUILD] Project Structure
 
 ```
 cloudscale_rl/
-├── openenv.yaml           # OpenEnv manifest with tasks
-├── models.py              # Action and Observation Pydantic models
-├── client.py              # CloudscaleRlEnv client
-├── graders.py             # Deterministic grading functions
-├── inference.py           # Baseline inference script
-├── server/
-│   ├── app.py             # FastAPI application
-│   └── cloudscale_rl_environment.py  # Core physics engine
-└── Dockerfile             # Container definition
+|-- openenv.yaml           # OpenEnv manifest with tasks
+|-- models.py              # Action and Observation Pydantic models
+|-- client.py              # CloudscaleRlEnv client
+|-- graders.py             # Deterministic grading functions
+|-- inference.py           # Baseline inference script
+|-- server/
+|   |-- app.py             # FastAPI application
+|   |-- cloudscale_rl_environment.py  # Core physics engine
+|-- Dockerfile             # Container definition
 ```
 
-## 🔧 Development
+## [WRENCH] Development
 
 ```bash
 # Install dependencies
@@ -190,7 +190,7 @@ uvicorn server.app:app --reload
 openenv validate
 ```
 
-## 📝 Environment Variables
+## [MEMO] Environment Variables
 
 | Variable | Description | Default |
 |----------|-------------|---------|
@@ -200,7 +200,7 @@ openenv validate
 | `CLOUDSCALE_TASK` | Task to run | all |
 | `IMAGE_NAME` | Docker image name | cloudscale_rl-env:latest |
 
-## 🎓 Training with GRPO
+## [GRAD] Training with GRPO
 
 CloudScale-RL is designed for **Group Relative Policy Optimization (GRPO)** training:
 
@@ -215,11 +215,11 @@ trainer = GRPOTrainer(
 )
 ```
 
-## 📚 References
+## [BOOKS] References
 
 - OpenEnv Framework: [github.com/meta/openenv](https://github.com/meta/openenv)
 - GRPO Paper: [arxiv.org/abs/...](https://arxiv.org)
 
-## 📄 License
+## [DOC] License
 
 BSD-3-Clause License. See [LICENSE](LICENSE) for details.

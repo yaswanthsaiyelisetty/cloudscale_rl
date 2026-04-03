@@ -75,16 +75,22 @@ SYSTEM_PROMPT = textwrap.dedent("""
     - Latency explodes exponentially when load exceeds capacity
     - Site CRASHES if latency exceeds 500ms (very bad!)
     
+    DIGITAL TWIN REALISM:
+    - New servers take 2 STEPS to boot (they show as "provisioning")
+    - Provisioning servers COST MONEY but don't reduce latency yet!
+    - Scale UP EARLY when you see traffic trend "rising" or "spike"
+    
     ACTIONS (respond with exactly one):
-    - scale_up: Add one server (increases capacity, costs money)
-    - scale_down: Remove one server (saves money, risky if busy)
+    - scale_up: Start provisioning a new server (available in 2 steps)
+    - scale_down: Remove one ACTIVE server immediately
     - no_op: Keep current server count
     
     DECISION RULES:
-    - CPU > 70%: Consider scaling UP
-    - CPU < 30% and servers > 1: Consider scaling DOWN
-    - Traffic trend "rising" or "spike": Scale UP proactively
-    - Latency > 150ms: DEFINITELY scale UP immediately
+    - CPU > 60%: Consider scaling UP (remember 2-step delay!)
+    - CPU < 25% and active_servers > 1: Consider scaling DOWN
+    - Traffic trend "rising" or "spike": Scale UP proactively NOW
+    - Latency > 100ms: DEFINITELY scale UP immediately
+    - If already provisioning servers, wait before adding more
     
     Respond with ONLY the action word: scale_up, scale_down, or no_op
 """).strip()
@@ -123,16 +129,29 @@ def log_end(success: bool, steps: int, score: float, rewards: List[float]) -> No
 # =============================================================================
 
 def build_user_prompt(obs) -> str:
-    """Build the user prompt from observation."""
+    """Build the user prompt from observation, including Digital Twin features."""
+    # Build provisioning status
+    provisioning_info = ""
+    if obs.provisioning_servers > 0:
+        provisioning_info = f"\n        - Provisioning servers: {obs.provisioning_servers} (booting, not yet active)"
+    
+    # Build SLA status
+    sla_info = ""
+    if obs.total_sla_violations > 0 or obs.sla_warnings > 0:
+        sla_info = f"\n        - SLA warnings: {obs.sla_warnings}, SLA violations: {obs.total_sla_violations}"
+    
     return textwrap.dedent(f"""
         CURRENT STATE:
         - Step: {obs.current_step} / {obs.max_steps}
         - Requests/sec: {obs.requests_per_second:.0f}
-        - Active servers: {obs.active_servers} (min={obs.min_servers}, max={obs.max_servers})
+        - Active servers: {obs.active_servers} (min={obs.min_servers}, max={obs.max_servers}){provisioning_info}
         - CPU utilization: {obs.cpu_utilization * 100:.1f}%
         - Latency: {obs.latency_ms:.1f}ms (crash at 500ms)
         - Traffic trend: {obs.traffic_trend}
         - Cost this step: ${obs.cost_per_step:.2f}
+        - Cumulative cost: ${obs.cumulative_cost:.2f}{sla_info}
+        
+        NOTE: New servers take 2 steps to boot. Plan ahead!
         
         What action should I take? (scale_up / scale_down / no_op)
     """).strip()
@@ -179,10 +198,16 @@ def get_model_action(client: OpenAI, obs) -> str:
         return parse_action(text)
     except Exception as exc:
         print(f"[DEBUG] Model request failed: {exc}", flush=True)
-        # Fallback heuristic if LLM fails
-        if obs.cpu_utilization > 0.7 or obs.latency_ms > 150:
+        # Fallback heuristic if LLM fails (considers warm-up delay)
+        provisioning = getattr(obs, 'provisioning_servers', 0)
+        
+        # If already provisioning servers, be conservative about adding more
+        if provisioning >= 2:
+            return "no_op"
+        
+        if obs.cpu_utilization > 0.6 or obs.latency_ms > 100:
             return "scale_up"
-        elif obs.cpu_utilization < 0.3 and obs.active_servers > 1:
+        elif obs.cpu_utilization < 0.25 and obs.active_servers > 1:
             return "scale_down"
         return "no_op"
 

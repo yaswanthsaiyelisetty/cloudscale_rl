@@ -6,6 +6,10 @@
 
 # Multi-stage build using openenv-base
 # CloudScale-RL: Cloud Auto-Scaling RL Environment
+# 
+# HF Spaces Compatibility:
+# - Runs as non-root user (UID 1000)
+# - No BuildKit cache mounts (compatibility mode)
 
 ARG BASE_IMAGE=ghcr.io/meta-pytorch/openenv-base:latest
 FROM ${BASE_IMAGE} AS builder
@@ -49,17 +53,14 @@ RUN if ! command -v uv >/dev/null 2>&1; then \
         mv /root/.local/bin/uvx /usr/local/bin/uvx; \
     fi
     
-# Install dependencies using uv sync
-# If uv.lock exists, use it; otherwise resolve on the fly
-RUN --mount=type=cache,target=/root/.cache/uv \
-    if [ -f uv.lock ]; then \
+# Install dependencies using uv sync (no BuildKit cache for HF Spaces compatibility)
+RUN if [ -f uv.lock ]; then \
         uv sync --frozen --no-install-project --no-editable; \
     else \
         uv sync --no-install-project --no-editable; \
     fi
 
-RUN --mount=type=cache,target=/root/.cache/uv \
-    if [ -f uv.lock ]; then \
+RUN if [ -f uv.lock ]; then \
         uv sync --frozen --no-editable; \
     else \
         uv sync --no-editable; \
@@ -87,6 +88,11 @@ ENV ENABLE_WEB_INTERFACE=true
 
 # Set working directory to env for proper imports
 WORKDIR /app/env
+
+# HF Spaces: Create writable directories and set permissions for non-root user (UID 1000)
+RUN mkdir -p /app/env/.cache /app/env/tmp && \
+    chmod -R 777 /app/env/.cache /app/env/tmp && \
+    chmod -R 755 /app/env
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
