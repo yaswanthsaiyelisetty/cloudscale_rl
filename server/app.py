@@ -35,6 +35,14 @@ except Exception as e:  # pragma: no cover
         "openenv is required for the web interface. Install dependencies with '\n    uv sync\n'"
     ) from e
 
+import sys
+from pathlib import Path
+
+# Add parent directory to path for local execution
+_parent = Path(__file__).resolve().parent.parent
+if str(_parent) not in sys.path:
+    sys.path.insert(0, str(_parent))
+
 from models import CloudscaleRlAction, CloudscaleRlObservation
 from server.cloudscale_rl_environment import CloudscaleRlEnvironment
 
@@ -49,7 +57,7 @@ app = create_app(
 )
 
 
-def main(host: str = "0.0.0.0", port: int = 8000):
+def main(host: str = "0.0.0.0", port: int = 8000, reload: bool = False):
     """
     Entry point for direct execution via uv run or python -m.
 
@@ -61,6 +69,7 @@ def main(host: str = "0.0.0.0", port: int = 8000):
     Args:
         host: Host address to bind to (default: "0.0.0.0")
         port: Port number to listen on (default: 8000)
+        reload: Enable auto-reload (default: False)
 
     For production deployments, consider using uvicorn directly with
     multiple workers:
@@ -68,13 +77,21 @@ def main(host: str = "0.0.0.0", port: int = 8000):
     """
     import uvicorn
 
-    uvicorn.run(app, host=host, port=port)
+    if reload:
+        # Use string-based app reference for reload compatibility
+        uvicorn.run("server.app:app", host=host, port=port, reload=True)
+    else:
+        uvicorn.run(app, host=host, port=port)
 
 
 if __name__ == "__main__":
     import argparse
 
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--port", type=int, default=8000)
+    parser = argparse.ArgumentParser(description="CloudScale-RL Environment Server")
+    parser.add_argument("--host", type=str, default="0.0.0.0", help="Host to bind to")
+    parser.add_argument("--port", type=int, default=8000, help="Port to listen on")
+    parser.add_argument("--reload", action="store_true", help="Enable auto-reload")
     args = parser.parse_args()
-    main(port=args.port)
+    
+    # Call main() directly - required by openenv validator
+    main(host=args.host, port=args.port, reload=args.reload)

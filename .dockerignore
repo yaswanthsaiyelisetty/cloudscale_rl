@@ -1,0 +1,43 @@
+# Git
+.git
+.gitignore
+
+# Python
+__pycache__
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv
+venv
+ENV
+env
+
+# IDE
+.idea
+.vscode
+*.swp
+*.swo
+
+# Build
+*.egg-info
+dist
+build
+
+# Test
+.pytest_cache
+.coverage
+htmlcov
+
+# Local
+*.log
+*.tmp
+.env
+.env.local
+
+# Docker (don't copy docker files into the image)
+Dockerfile*
+docker-compose*
+
+# Validation
+validate-submission.sh

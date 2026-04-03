@@ -19,6 +19,8 @@ tags:
 [![OpenEnv](https://img.shields.io/badge/OpenEnv-Compatible-green.svg)](https://github.com/meta/openenv)
 [![License](https://img.shields.io/badge/License-BSD--3--Clause-blue.svg)](LICENSE)
 
+> **CloudScale-RL is a Cloud Resource Optimizer balancing cost and performance.**
+
 A high-fidelity **Reinforcement Learning environment** that simulates the critical trade-off in cloud computing: **Performance vs. Cost**. Train AI agents to learn autonomous auto-scaling strategies that maintain 99.9% uptime with minimum financial expenditure.
 
 ## 🎯 The Problem: The Efficiency Gap
@@ -105,7 +107,7 @@ R = Uptime_Bonus - Cost_Penalty - Jitter_Penalty - Crash_Fine
 
 ```bash
 # Build the image
-docker build -t cloudscale_rl-env:latest -f server/Dockerfile .
+docker build -t cloudscale_rl-env:latest .
 
 # Run the server
 docker run -p 8000:8000 cloudscale_rl-env:latest

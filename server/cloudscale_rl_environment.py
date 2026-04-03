@@ -18,11 +18,18 @@ Physics Model:
 """
 
 import random
+import sys
+from pathlib import Path
 from typing import List, Literal, Optional, Tuple
 from uuid import uuid4
 
 from openenv.core.env_server.interfaces import Environment
 from openenv.core.env_server.types import State
+
+# Add parent directory to path for local execution
+_parent = Path(__file__).resolve().parent.parent
+if str(_parent) not in sys.path:
+    sys.path.insert(0, str(_parent))
 
 from models import CloudscaleRlAction, CloudscaleRlObservation
 
@@ -35,6 +42,7 @@ BASE_LATENCY_MS = 20.0          # Unavoidable network floor
 CAPACITY_PER_SERVER = 200.0     # RPS each server can handle at 100% utilization
 CRASH_THRESHOLD_MS = 500.0      # Latency above this = site down
 WARNING_THRESHOLD_MS = 200.0    # Latency above this = degraded performance
+CAUTION_THRESHOLD_MS = 100.0    # Latency above this = slight concern
 
 MIN_SERVERS = 1                 # Cannot scale below this
 MAX_SERVERS = 50                # Cannot scale above this
@@ -43,9 +51,11 @@ COST_PER_SERVER_PER_STEP = 0.1  # Financial cost per active server per step
 MAX_STEPS_DEFAULT = 100         # Default episode length
 
 # Reward weights
-REWARD_UPTIME_BONUS = 1.0       # Reward for latency < 200ms
+REWARD_UPTIME_BONUS = 1.0       # Reward for latency < 100ms (optimal)
+REWARD_CAUTION_BONUS = 0.7      # Reward for latency 100-200ms (acceptable)
 REWARD_COST_PENALTY = 0.1       # Per-server cost penalty
 REWARD_JITTER_PENALTY = 0.5     # Penalty for oscillating (up->down or down->up)
+REWARD_OVERPROVISIONED = 0.05   # Extra penalty per excess server beyond needed
 REWARD_CRASH_PENALTY = 20.0     # Terminal penalty for site crash
 
 
@@ -208,31 +218,44 @@ class CloudscaleRlEnvironment(Environment):
             return 1.0
         return min(1.0, rps / total_capacity)
     
-    def _calculate_reward(self, latency: float, servers: int, action: str) -> float:
+    def _calculate_reward(self, latency: float, servers: int, action: str, rps: float) -> float:
         """
-        Calculate the dense reward signal.
+        Calculate the dense reward signal with partial progress.
         
         Components:
-        1. Uptime bonus: +1.0 if latency < 200ms
-        2. Performance penalty: Linear decay 1.0→0.0 as latency 200ms→500ms
-        3. Cost penalty: -0.1 per server
-        4. Jitter penalty: -0.5 for oscillation (up→down or down→up in last 2 actions)
+        1. Uptime bonus: Tiered based on latency
+           - < 100ms: +1.0 (optimal)
+           - 100-200ms: +0.7 (acceptable)
+           - 200-500ms: Linear decay 0.7→0.0
+           - >= 500ms: 0.0 (crash)
+        2. Cost penalty: -0.1 per server
+        3. Over-provisioning penalty: Extra cost if way more servers than needed
+        4. Jitter penalty: -0.5 for oscillation (up→down or down→up)
         """
         reward = 0.0
         
-        # 1. Uptime/Performance component
-        if latency < WARNING_THRESHOLD_MS:
+        # 1. Uptime/Performance component (tiered for partial progress)
+        if latency < CAUTION_THRESHOLD_MS:
+            # Optimal performance
             reward += REWARD_UPTIME_BONUS
+        elif latency < WARNING_THRESHOLD_MS:
+            # Acceptable but not optimal
+            reward += REWARD_CAUTION_BONUS
         elif latency < CRASH_THRESHOLD_MS:
-            # Linear interpolation from 1.0 to 0.0
+            # Degraded - linear decay from 0.7 to 0.0
             progress = (latency - WARNING_THRESHOLD_MS) / (CRASH_THRESHOLD_MS - WARNING_THRESHOLD_MS)
-            reward += REWARD_UPTIME_BONUS * (1.0 - progress)
+            reward += REWARD_CAUTION_BONUS * (1.0 - progress)
         # else: latency >= CRASH_THRESHOLD → no uptime bonus (crash handled separately)
         
-        # 2. Cost penalty
+        # 2. Cost penalty (base)
         reward -= REWARD_COST_PENALTY * servers
         
-        # 3. Jitter penalty (oscillation detection)
+        # 3. Over-provisioning penalty (extra servers beyond what's needed)
+        servers_needed = max(1, int(rps / CAPACITY_PER_SERVER) + 1)
+        excess_servers = max(0, servers - servers_needed - 1)  # Allow 1 buffer
+        reward -= REWARD_OVERPROVISIONED * excess_servers
+        
+        # 4. Jitter penalty (oscillation detection)
         if len(self._action_history) >= 2:
             prev_action = self._action_history[-1]
             # Penalize oscillation: scale_up followed by scale_down or vice versa
@@ -341,7 +364,7 @@ class CloudscaleRlEnvironment(Environment):
         if crashed:
             reward = -REWARD_CRASH_PENALTY
         else:
-            reward = self._calculate_reward(latency, self._active_servers, action_str)
+            reward = self._calculate_reward(latency, self._active_servers, action_str, self._current_rps)
         
         # Record action after reward calculation (so we can detect jitter)
         self._action_history.append(action_str)

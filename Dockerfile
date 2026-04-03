@@ -5,10 +5,7 @@
 # LICENSE file in the root directory of this source tree.
 
 # Multi-stage build using openenv-base
-# This Dockerfile is flexible and works for both:
-# - In-repo environments (with local OpenEnv sources)
-# - Standalone environments (with openenv from PyPI/Git)
-# The build script (openenv build) handles context detection and sets appropriate build args.
+# CloudScale-RL: Cloud Auto-Scaling RL Environment
 
 ARG BASE_IMAGE=ghcr.io/meta-pytorch/openenv-base:latest
 FROM ${BASE_IMAGE} AS builder
@@ -17,19 +14,33 @@ WORKDIR /app
 
 # Ensure git is available (required for installing dependencies from VCS)
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends git && \
+    apt-get install -y --no-install-recommends git curl && \
     rm -rf /var/lib/apt/lists/*
 
 # Build argument to control whether we're building standalone or in-repo
 ARG BUILD_MODE=in-repo
 ARG ENV_NAME=cloudscale_rl
 
-# Copy environment code (always at root of build context)
-COPY server /app/env
-
-# For in-repo builds, openenv is already vendored in the build context
-# For standalone builds, openenv will be installed via pyproject.toml
+# Set up the environment directory
 WORKDIR /app/env
+
+# Copy dependency files FIRST (for better caching)
+COPY pyproject.toml ./
+COPY uv.lock* ./
+
+# Copy the server code
+COPY server/ ./server/
+
+# Copy root-level Python files (models, client, graders)
+COPY models.py ./
+COPY client.py ./
+COPY graders.py ./
+COPY __init__.py ./
+
+# Copy inference script and README
+COPY inference.py ./
+COPY README.md ./
+COPY openenv.yaml ./
 
 # Ensure uv is available (for local builds where base image lacks it)
 RUN if ! command -v uv >/dev/null 2>&1; then \
@@ -71,10 +82,18 @@ ENV PATH="/app/.venv/bin:$PATH"
 # Set PYTHONPATH so imports work correctly
 ENV PYTHONPATH="/app/env:$PYTHONPATH"
 
+# Enable the web interface
+ENV ENABLE_WEB_INTERFACE=true
+
+# Set working directory to env for proper imports
+WORKDIR /app/env
+
 # Health check
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
     CMD curl -f http://localhost:8000/health || exit 1
 
+# Expose the port
+EXPOSE 8000
+
 # Run the FastAPI server
-# The module path is constructed to work with the /app/env structure
-CMD ["sh", "-c", "cd /app/env && uvicorn server.app:app --host 0.0.0.0 --port 8000"]
+CMD ["uvicorn", "server.app:app", "--host", "0.0.0.0", "--port", "8000"]
